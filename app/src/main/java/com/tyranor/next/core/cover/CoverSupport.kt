@@ -309,23 +309,22 @@ internal object CoverImageCache {
 internal fun persistentCoverDir(context: Context): File =
     File(context.applicationContext.filesDir, "covers_remote")
 
-/** 中日文版本词。按顺序取第一个命中项，长的写法排在前面，避免剩下单独的「硬盘」「版」。 */
+/** 中日文版本词。「硬盘」「版」「简体」等与版本词连写时一并去掉，不会单独剩下。 */
 private val LOCALIZED_EDITION_RE = listOf(
     "\u786C\u76D8(?:[\u6C49\u6F22]\u5316)?\u7248", // 硬盘版、硬盘汉化版
     "(?<!\u75F4)[\u6C49\u6F22]\u5316\u7248?", // 汉化、漢化、汉化版、漢化版；「痴漢化」是标题用词
     "\u5B98\u65B9\u4E2D\u6587\u5316?\u7248?", // 官方中文、官方中文化、官方中文版、官方中文化版
-    "[\u4E2D\u65E5]\u6587\u7248", // 中文版、日文版
+    "(?:\u7B80\u4F53|\u7E41[\u4F53\u9AD4])?\u4E2D\u6587\u7248", // 中文版、简体中文版、繁体中文版、繁體中文版
+    "\u65E5\u6587\u7248", // 日文版
     "\u4F53[\u9A8C\u9A13]\u7248", // 体验版、体験版
     "(?i:DL)\u7248", // DL版
 ).joinToString("|").toRegex()
 
-private const val ENGLISH_EDITIONS = "(?i:complete|trial|patch)"
-
 /**
  * 英文版本词必须整词匹配，避免“Dispatch”命中“patch”被误截断。
- * 整个括起来的（如「(Patch)work」「(Trial) Game」）由前一个分支认出来保留，交给括号规则判断。
+ * 紧跟在左括号后面的（如「(Patch)work」「(Trial) Game」）不在这里去掉，交给括号规则判断。
  */
-private val ENGLISH_EDITION_RE = """[（(]$ENGLISH_EDITIONS[)）]|\b$ENGLISH_EDITIONS\b""".toRegex()
+private val ENGLISH_EDITION_RE = """(?i)(?<![（(])\b(?:complete|trial|patch)\b""".toRegex()
 
 /** 标题自带的括号，如「(P)lanets」：括号内只有英文字母、后面紧跟英文字母，且括号内不是平台名。 */
 private const val TITLE_PAREN =
@@ -342,12 +341,13 @@ private val INVISIBLE_RE = """\p{Cf}""".toRegex()
 private val BLANK_RE = """[\s\p{Z}\p{Cc}]+""".toRegex()
 private val LETTER_OR_DIGIT_RE = """[\p{L}\p{N}]""".toRegex()
 private val LETTERS_RE = """\p{L}+""".toRegex()
+private val NON_LETTERS_RE = """\P{L}+""".toRegex()
 private val DECIMAL_RE = """\p{Nd}\.\p{Nd}""".toRegex()
 
-/** 第一个字母或数字是 v；与 [isVersion] 合用，表示以「v1」「Ver.1」「Version 1」开头的版本号。 */
-private val VERSION_START_RE = """(?i)^[^\p{L}\p{Nd}]*+v""".toRegex()
+/** 以「v1.0」「Ver」开头，前面可以有标点；「V2」「V13」可能是标题，不算。 */
+private val VERSION_START_RE = """(?i)^[^\p{L}\p{Nd}]*+(?:ver|v[^\p{L}\p{Nd}]*+\p{Nd}++\.\p{Nd})""".toRegex()
 private val VERSION_PREFIXES = setOf("v", "ver", "version")
-private val VERSION_STAGES = setOf("alpha", "beta", "rc", "rev", "build", "fix", "final")
+private val VERSION_STAGES = setOf("alpha", "beta", "rc", "rev", "build", "fix", "hotfix", "update", "demo", "final")
 
 private val PARENS = charArrayOf('(', ')', '（', '）')
 private val OPENING_BRACKETS = charArrayOf('[', '【', '(', '（')
@@ -361,7 +361,7 @@ internal fun cleanTitle(s: String): String {
     val body = stripBracketTags(title)
         // 先去中日文词：Android 上汉字算单词字符，紧贴的英文词要等它去掉才有词边界
         .replace(LOCALIZED_EDITION_RE, " ")
-        .replace(ENGLISH_EDITION_RE) { if (it.value.first() in PARENS) it.value else " " }
+        .replace(ENGLISH_EDITION_RE, " ")
         .trim()
     val untagged = body.replace(LEADING_TAGS_RE, "").trim()
     // 其余括号从第一个起截断，标题自带的括号在开头时跳过它
@@ -371,7 +371,7 @@ internal fun cleanTitle(s: String): String {
     val noTitle = when {
         !LETTER_OR_DIGIT_RE.containsMatchIn(cleaned) -> true
         untagged != body -> isVersion(cleaned)
-        // 没有括号就没有丢掉别的内容，「V2 汉化版」的「V2」只能是标题
+        // 没有括号就没有丢掉别的内容，「v1.0 汉化版」的「v1.0」只能是标题
         else -> title.indexOfAny(OPENING_BRACKETS) >= 0 && VERSION_START_RE.containsMatchIn(cleaned) && isVersion(cleaned)
     }
     return if (noTitle) title else cleaned
@@ -399,10 +399,11 @@ private fun stripBracketTags(title: String): String = buildString(title.length) 
  * 「3D」「V.G.」「3 A」不算：单个字母要紧跟在 v1、1.0 这类写法后面，v 后面要有数字。
  */
 private fun isVersion(text: String): Boolean {
+    // 不用 findAll：它每找一个词都新建 Matcher，Android 上要重新复制整串，超长输入会变成平方级
+    val words = text.lowercase(Locale.ROOT).split(NON_LETTERS_RE).filter { it.isNotEmpty() }
     val gaps = text.split(LETTERS_RE)
     var versioned = false
-    return LETTERS_RE.findAll(text).withIndex().all { (i, match) ->
-        val word = match.value.lowercase(Locale.ROOT)
+    return words.withIndex().all { (i, word) ->
         val before = gaps[i]
         val numberFollows = gaps[i + 1].any(Char::isDigit)
         versioned = versioned || DECIMAL_RE.containsMatchIn(before)

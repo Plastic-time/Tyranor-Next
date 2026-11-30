@@ -55,6 +55,7 @@ class CoverTitleCleanTest {
         assertEquals("(Windowsill)game", cleanTitle("(Windowsill)game"))
         assertEquals("アマツツミ", cleanTitle("(Key)アマツツミ"))
         assertEquals("Game", cleanTitle("(Trial) Game"))
+        assertEquals("Game", cleanTitle("Game Trial) x"))
     }
 
     @Test
@@ -91,7 +92,9 @@ class CoverTitleCleanTest {
             "(サクラノ詩) DL版", "[汉化](アマツツミ)v1.0", "(PC) ～(仮)彼女～", "Complete (C) 2",
             "(euphoria) v1.0 - v1.1", "(euphoria) v1.0 - v2.0", "(euphoria) v1.0rc1", "(euphoria) v1.0 RC 1", "(euphoria) v1.0beta",
             "(euphoria) v1.0a2b", "(euphoria) v2a", "(euphoria) rev1.0", "(euphoria) Build 2", "(euphoria) 1.0 alpha", "(euphoria) Beta 2",
-            "(euphoria) v1.0fix", "(euphoria) v1.0 final", "(euphoria) v1.0 rev", "(euphoria) v1.0 build",
+            "(euphoria) v1.0fix", "(euphoria) v1.0 final", "(euphoria) v1.0 rev", "(euphoria) v1.0 build", "(euphoria) v1.0 demo",
+            "(euphoria) v1.0 hotfix", "(euphoria) update 1.02", "(euphoria) v1.0 简体中文版", "(euphoria) v１.０", "(euphoria) v1.0 - １beta", "(euphoria) v１a",
+            "(euphoria) １beta", "(euphoria) １.０a",
             // 分不清是标题还是版本号，与 (euphoria) v2 一样用原文
             "(PC) V2",
         ).forEach { title ->
@@ -103,7 +106,7 @@ class CoverTitleCleanTest {
         assertEquals("V.G.", cleanTitle("(PC) V.G."))
         // 单个字母、没有数字的「V」「Ver」都可能是标题
         listOf(
-            "A", "V", "Ver", "V.", "-A-", "3 A", "v1.0 A", "1 v", "3D", "2B", "3D 2B", "1.0あ", "v1.0ab", "v1.0é", "Beta", "Rev", "Build", "1.A", "1. 2A", "1 2A", "123A",
+            "A", "V", "Ver", "V.", "-A-", "3 A", "v1.0 A", "1 v", "3D", "2B", "3D 2B", "1.0あ", "v1.0ab", "v1.0é", "Beta", "Rev", "Build", "1.A", "1. 2A", "1 2A", "123A", "V Final 2", "v1.0-b", "rc1b", "１.A",
         ).forEach { title ->
             assertEquals(title, cleanTitle("(PC) $title"))
         }
@@ -114,17 +117,22 @@ class CoverTitleCleanTest {
     @Test
     fun keepsOriginalWhenOnlyVersionOrPunctuationIsLeftWithoutLeadingTags() {
         listOf(
-            "[euphoria] v1.0", "【アマツツミ】Ver.1.02a", "[Group] - v1.0", "[Group] Version 2", "v1.0 (euphoria)", "v1.0（アマツツミ）",
+            "[euphoria] v1.0", "[euphoria] v10.02", "[euphoria] V 1.0", "[euphoria] v１.０", "【アマツツミ】Ver.1.02a", "[Group] - v1.0", "[Group] Version 2", "v1.0 (euphoria)", "v1.0（アマツツミ）",
             "～(仮)彼女～", "- (v1.0)", "[tag]...", "[tag]",
         ).forEach { title ->
             assertEquals(title, cleanTitle(title))
         }
         // 只剩数字、没有 v 前缀或不全是版本号时照常
-        listOf("428", "1.0b2", "Beta 2", "v1.0 A", "V.G.", "Vampire 2", "2 v1", "①", "é").forEach { title ->
+        listOf("428", "1.0b2", "Beta 2", "v1.0 A", "V.G.", "Vampire 2", "2 v1", "①", "é", "V2", "v 2", "v1. 0", "Ver", "Vera 1", "1.0 v1.0").forEach { title ->
             assertEquals(title, cleanTitle("[160729] $title"))
         }
         // 没有括号就没有丢掉标题
-        assertEquals("V2", cleanTitle("V2 汉化版"))
+        assertEquals("v1.0", cleanTitle("v1.0 汉化版"))
+        assertEquals("v1.0", cleanTitle("v1.0】"))
+        // 「V13」可能是标题
+        assertEquals("V13", cleanTitle("V13【汉化】"))
+        assertEquals("V3", cleanTitle("V3 (PC)"))
+        assertEquals("V2-3", cleanTitle("V2-3【汉化】"))
         assertEquals("v1.0", cleanTitle("v1.0"))
     }
 
@@ -137,6 +145,8 @@ class CoverTitleCleanTest {
         assertEquals("Game", cleanTitle("[a\nb]Game"))
         assertEquals("Game", cleanTitle("\uFEFF(PC) Game"))
         assertEquals("Game", cleanTitle("\u200B(PC)\u200B Ga\u200Bme\u200B"))
+        assertEquals("Game", cleanTitle("\u2060Ga\u00ADme"))
+        assertEquals("(PC) (x64)", cleanTitle("(PC) \u200B (x64)"))
         // 调用方只判断空白，不能把不可见字符当搜索词
         assertEquals("", cleanTitle("\uFEFF"))
         assertEquals("", cleanTitle(" \u3000 "))
@@ -155,10 +165,10 @@ class CoverTitleCleanTest {
         assertEquals("Game a", cleanTitle("Game]【a"))
     }
 
-    // 每个左括号都找到末尾是平方级，一百万个远超这个时限
+    // 每个左括号都找到末尾是平方级，三百万个会超过这个时限，正常不到 1 秒
     @Test(timeout = 10_000)
     fun handlesManyUnclosedSquareBrackets() {
-        listOf("[", "【").forEach { assertEquals("Game", cleanTitle(it.repeat(1_000_000) + "Game")) }
+        listOf("[", "【").forEach { assertEquals("Game", cleanTitle(it.repeat(3_000_000) + "Game")) }
     }
 
     @Test
@@ -195,7 +205,7 @@ class CoverTitleCleanTest {
     fun stripsEditionSuffixesCompletely() {
         listOf(
             "汉化", "汉化版", "漢化", "漢化版", "汉化硬盘版", "硬盘版",
-            "中文版", "官方中文", "官方中文版", "官方中文化", "官方中文化版", "日文版", "体验版", "体験版", "DL版", "dl版",
+            "中文版", "简体中文版", "繁体中文版", "繁體中文版", "官方中文", "官方中文版", "官方中文化", "官方中文化版", "日文版", "体验版", "体験版", "DL版", "dl版",
             "硬盘汉化版", "硬盘漢化版",
         ).forEach { suffix ->
             assertEquals(suffix, "euphoria", cleanTitle("euphoria $suffix"))
