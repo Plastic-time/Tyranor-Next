@@ -25,6 +25,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * 搜索失败：携带错误码而非文案。`detail` 只进异常 message 供日志排查，绝不直接展示；
@@ -308,63 +309,109 @@ internal object CoverImageCache {
 internal fun persistentCoverDir(context: Context): File =
     File(context.applicationContext.filesDir, "covers_remote")
 
-/** 中日文版本词。正则按顺序取第一个命中项，长的写法排在前面，避免剩下单独的「版」。 */
+/** 中日文版本词。按顺序取第一个命中项，长的写法排在前面，避免剩下单独的「硬盘」「版」。 */
 private val LOCALIZED_EDITION_RE = listOf(
-    "\u6C49\u5316\u7248",
-    "\u6C49\u5316",
-    "\u6F22\u5316\u7248",
-    "(?<!\u75F4)\u6F22\u5316", // 「痴漢化」是标题用词
-    "\u5B98\u65B9\u4E2D\u6587\u5316\u7248",
-    "\u5B98\u65B9\u4E2D\u6587\u5316",
-    "\u5B98\u65B9\u4E2D\u6587\u7248",
-    "\u5B98\u65B9\u4E2D\u6587",
-    "\u4E2D\u6587\u7248",
-    "\u65E5\u6587\u7248",
-    "\u4F53\u9A8C\u7248",
-    "\u4F53\u9A13\u7248",
-    "\u786C\u76D8\u7248",
-    "DL\u7248",
+    "\u786C\u76D8(?:[\u6C49\u6F22]\u5316)?\u7248", // 硬盘版、硬盘汉化版
+    "(?<!\u75F4)[\u6C49\u6F22]\u5316\u7248?", // 汉化、漢化、汉化版、漢化版；「痴漢化」是标题用词
+    "\u5B98\u65B9\u4E2D\u6587\u5316?\u7248?", // 官方中文、官方中文化、官方中文版、官方中文化版
+    "[\u4E2D\u65E5]\u6587\u7248", // 中文版、日文版
+    "\u4F53[\u9A8C\u9A13]\u7248", // 体验版、体験版
+    "(?i:DL)\u7248", // DL版
 ).joinToString("|").toRegex()
+
+private const val ENGLISH_EDITIONS = "(?i:complete|trial|patch)"
 
 /**
  * 英文版本词必须整词匹配，避免“Dispatch”命中“patch”被误截断。
- * 括号里、后面紧跟字母的是标题的一部分（如「(Patch)work」），不算版本词。
+ * 整个括起来的（如「(Patch)work」「(Trial) Game」）由前一个分支认出来保留，交给括号规则判断。
  */
-private val ENGLISH_EDITION_RE =
-    """\b(?i:complete|trial|patch)\b(?!(?<=[（(](?i:complete|trial|patch))[)）][A-Za-z])""".toRegex()
+private val ENGLISH_EDITION_RE = """[（(]$ENGLISH_EDITIONS[)）]|\b$ENGLISH_EDITIONS\b""".toRegex()
+
+/** 标题自带的括号，如「(P)lanets」：括号内只有英文字母、后面紧跟英文字母，且括号内不是平台名。 */
+private const val TITLE_PAREN =
+    """[（(](?!(?i:PC|DL|PSP|PSV|NS|Win|Windows|Switch|Steam)[)）])[A-Za-z]+[)）][A-Za-z]"""
+private val TITLE_PAREN_RE = TITLE_PAREN.toRegex()
+
+/** 标题开头的括号标签，如「(18禁ゲーム)」「(PC)」，可连续出现。次数设上限，避免超长输入在 JVM 正则里递归过深。 */
+private val LEADING_TAGS_RE = """^(?: *(?!$TITLE_PAREN)[（(][^（()）]*[)）]){1,8}""".toRegex()
+
+/** 零宽字符、BOM 等看不见的格式符。 */
+private val INVISIBLE_RE = """\p{Cf}""".toRegex()
+
+/** 各种空白。JVM 的 `\s` 不含全角空格，Android 的含，写全两边才一致。 */
+private val BLANK_RE = """[\s\p{Z}\p{Cc}]+""".toRegex()
+private val LETTER_OR_DIGIT_RE = """[\p{L}\p{N}]""".toRegex()
+private val LETTERS_RE = """\p{L}+""".toRegex()
+private val DECIMAL_RE = """\p{Nd}\.\p{Nd}""".toRegex()
+
+/** 第一个字母或数字是 v；与 [isVersion] 合用，表示以「v1」「Ver.1」「Version 1」开头的版本号。 */
+private val VERSION_START_RE = """(?i)^[^\p{L}\p{Nd}]*+v""".toRegex()
+private val VERSION_PREFIXES = setOf("v", "ver", "version")
+private val VERSION_STAGES = setOf("alpha", "beta", "rc", "rev", "build", "fix", "final")
+
+private val PARENS = charArrayOf('(', ')', '（', '）')
+private val OPENING_BRACKETS = charArrayOf('[', '【', '(', '（')
 
 /**
- * 标题开头的括号标签，如「(18禁ゲーム)」「(PC)」，可连续出现。
- * 括号内只有英文字母、后面紧跟英文字母的是标题的一部分（如「(P)lanets」），
- * 除非括号内是平台名。次数设上限，避免超长输入在 JVM 正则里递归过深。
- */
-private val LEADING_TAGS_RE = (
-    """^(?:[\s\p{Z}]*""" +
-        """(?![（(](?!(?i:PC|DL|PSP|PSV|NS|Win|Windows|Switch|Steam)[)）])[A-Za-z]+[)）][A-Za-z])""" +
-        """[（(][^（()）]*[)）]){1,8}"""
-    ).toRegex()
-
-/** 只剩数字、标点或形如「v1.0」「Ver1.02a」的版本号，不能当搜索词。 */
-private val NO_TITLE_RE =
-    """(?i)\P{L}*+(?:(?:ver(?:sion)?|v)(?=\P{L}*\p{Nd})\P{L}*+)?(?:(?<=\p{Nd})[a-z]\P{L}*+)?""".toRegex()
-
-/**
- * 把目录名或手动输入的关键词整理成搜索词。重复调用结果不变。
- * 整理后为空，或去掉开头标签后只剩 [NO_TITLE_RE] 时，返回原文。
+ * 把游戏标题或手动输入的关键词整理成搜索词。重复调用结果不变。
+ * 整理后没有字母和数字、或只剩版本号（开头有括号标签时也包括只剩数字）时，返回只去掉多余空白和不可见字符的原文。
  */
 internal fun cleanTitle(s: String): String {
-    val body = s.trim().replace("""\[[^\]]*\]|【[^】]*】""".toRegex(), " ")
-        .replace("""[\[\]【】_]""".toRegex(), " ")
-        // 先去中日文词：汉字算单词字符，紧贴的英文词要等它去掉才有词边界
+    val title = s.replace(INVISIBLE_RE, "").replace(BLANK_RE, " ").trim()
+    val body = stripBracketTags(title)
+        // 先去中日文词：Android 上汉字算单词字符，紧贴的英文词要等它去掉才有词边界
         .replace(LOCALIZED_EDITION_RE, " ")
-        .replace(ENGLISH_EDITION_RE, " ")
-    val untagged = body.replace(LEADING_TAGS_RE, " ")
-    val cleaned = untagged.replace("[（）()].*".toRegex(), " ")
-        // 清理后可能留下连续空格（如 "Game Complete Edition"），统一折叠
-        .replace("\\s+".toRegex(), " ")
+        .replace(ENGLISH_EDITION_RE) { if (it.value.first() in PARENS) it.value else " " }
         .trim()
-    val noTitle = cleaned.isEmpty() || (untagged != body && NO_TITLE_RE.matches(cleaned))
-    return if (noTitle) s.trim() else cleaned
+    val untagged = body.replace(LEADING_TAGS_RE, "").trim()
+    // 其余括号从第一个起截断，标题自带的括号在开头时跳过它
+    val titleStart = TITLE_PAREN_RE.matchAt(untagged, 0)?.value?.length ?: 0
+    val cut = untagged.indexOfAny(PARENS, titleStart)
+    val cleaned = (if (cut < 0) untagged else untagged.substring(0, cut)).replace(BLANK_RE, " ").trim()
+    val noTitle = when {
+        !LETTER_OR_DIGIT_RE.containsMatchIn(cleaned) -> true
+        untagged != body -> isVersion(cleaned)
+        // 没有括号就没有丢掉别的内容，「V2 汉化版」的「V2」只能是标题
+        else -> title.indexOfAny(OPENING_BRACKETS) >= 0 && VERSION_START_RE.containsMatchIn(cleaned) && isVersion(cleaned)
+    }
+    return if (noTitle) title else cleaned
+}
+
+/**
+ * 【】/[] 标签、剩下的单个括号和下划线都换成空格。
+ * 逐个扫描，后面没有右括号就不再找，连续的「[」不会反复扫到末尾。
+ */
+private fun stripBracketTags(title: String): String = buildString(title.length) {
+    val lastSquare = title.lastIndexOf(']')
+    val lastCorner = title.lastIndexOf('】')
+    var i = 0
+    while (i < title.length) {
+        val c = title[i]
+        if (c == '[' && i < lastSquare) i = title.indexOf(']', i)
+        if (c == '【' && i < lastCorner) i = title.indexOf('】', i)
+        append(if (c in "[]【】_") ' ' else c)
+        i++
+    }
+}
+
+/**
+ * 只有数字、标点和版本号，如「1.0」「v1.0a」「Ver.1.02 - v2.0rc1」。
+ * 「3D」「V.G.」「3 A」不算：单个字母要紧跟在 v1、1.0 这类写法后面，v 后面要有数字。
+ */
+private fun isVersion(text: String): Boolean {
+    val gaps = text.split(LETTERS_RE)
+    var versioned = false
+    return LETTERS_RE.findAll(text).withIndex().all { (i, match) ->
+        val word = match.value.lowercase(Locale.ROOT)
+        val before = gaps[i]
+        val numberFollows = gaps[i + 1].any(Char::isDigit)
+        versioned = versioned || DECIMAL_RE.containsMatchIn(before)
+        when {
+            word in VERSION_PREFIXES && numberFollows -> true.also { versioned = true }
+            word in VERSION_STAGES -> numberFollows || before.any(Char::isDigit)
+            else -> versioned && word.length == 1 && word[0] in 'a'..'z' && before.lastOrNull()?.isDigit() == true
+        }
+    }
 }
 
 internal fun stableKey(value: String): String {

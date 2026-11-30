@@ -279,7 +279,7 @@ MAGES. 引擎（经开源重新实现项目 impacto）由外置 Impacto 宿主 A
 
 - 在线来源为 VNDB、未萌 NextMoe、Hikarinagi、Bangumi、Steam，另支持本地封面与自定义选择；来源可排序和启停。
 - 批量抓取按启用来源顺序处理，支持仅补充缺失封面；任务跨 Tab 持续运行，逐游戏发布结果与失败/跳过统计。
-- 在线搜索词由标题或手动输入整理得到，封面搜索与条目绑定搜索共用：下划线换成空格，去掉【】/[] 标签、版本词与开头的括号标签（如「(18禁ゲーム)」「(PC)」），其余括号处截断。整理后为空，或去掉开头标签后只剩数字、标点或形如「v1.0」的版本号时用原文。括号内只有英文字母且后面紧跟英文字母的（如「(P)lanets」）不当作开头标签，平台名除外。
+- 在线搜索词由游戏标题或手动输入整理得到，封面搜索、条目绑定搜索与书内「未匹配」的候选条目共用（书内候选优先用元数据标题，没有时先去掉标题的【】/[] 标签）：去掉不可见字符，空白折成一个空格，下划线换成空格，去掉【】/[] 标签、版本词与开头的括号标签（如「(18禁ゲーム)」「(PC)」，最多连续 8 个），其余括号处截断。括号内只有英文字母且后面紧跟英文字母的（如「(P)lanets」）在开头时算标题，不去掉也不截断，平台名除外。整理后没有字母和数字时用原文；去掉了开头括号标签、只剩数字或版本号（如「428」「v1.0 - v2.0rc1」）时用原文；标题里有其它括号、只剩以 v/ver/version 开头的版本号时也用原文，只剩数字的照常搜索（如「[160729] 428」）。
 - 手动搜索候选后绑定封面；NextMoe 的作品可进一步选择多张封面。适用候选携带 VNDB/Bangumi/Hikarinagi/未萌NextMoe 关联 ID 与元数据标题（条目绑定）；批量刮削以已有绑定优先，仅在缺失时以刮削命中填充。其中关键词搜索命中的 NextMoe 候选同样携带自身作品 ID 与标题并参与缺失回填——该命中未经人工验证（与本节「手动搜索候选后绑定」的显式确认不同源），回填结果以条目绑定行展示，写游玩状态前仍以弹窗显式确认为准。
 - 抓取不得覆盖无关游戏字段；System4 在本地与在线均缺封面时可用图标兜底。
 - Hikarinagi 需要配置 OAuth Client ID 并完成授权；Bangumi OAuth 需注册应用（Client ID/Secret 经 BuildConfig 注入，不入库、不提交），授权为一次性网页流程：打开系统浏览器复用已有登录态，授权后经自定义 scheme `tyranornext://oauth/bangumi` 回到应用——scheme 由 AppAuth 的 RedirectUriReceiverActivity（exported）统一接收，转发至应用内 BangumiOAuthCallbackActivity（exported=false）完成令牌交换与 state 校验；注册应用时回调地址登记该 scheme 值；授权失败以类型化错误码返回，文案由 UI 映射；Bangumi 也支持粘贴个人访问令牌（next.bgm.tv/demo/access-token 生成，经 /v0/me 校验，无需注册应用，与网页授权二选一）；VNDB 可选粘贴 token（经 /authinfo 校验，VNDB 无 OAuth）；未萌NextMoe 支持可选 OAuth 2.0 授权（Public Client + 强制 PKCE S256，`NEXTMOE_CLIENT_ID` 经 BuildConfig 注入，无需 client_secret；NextMoe 禁止自定义 scheme，经系统浏览器与本地 `127.0.0.1:0/callback` 环回端口完成授权回调、nonce 校验与轮换 refresh_token 刷新，目录封面搜索仍支持匿名回退）。凭据均由 Keystore 加密存储并排除出备份。离线、来源故障与未授权应显示对应结果，不把空搜索结果等同成功绑定。
