@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 将开发规范按改动范围拆分，根 `AGENTS.md` 保留全仓要求、验证入口和专题索引，确保审核与构建要求可以随根文件完整加载。
+
 - 修复标题以「(18禁ゲーム)」「(PC)」等括号标签开头时在线封面和条目绑定搜不到结果的问题。搜索词先把下划线换成空格，并去掉「汉化版」「漢化」「官方中文」「硬盘版」等版本词。
 
 - 自定义背景裁切图仅保存在本机，冷启动清理未引用的裁切文件，并遵循旧版清除背景的设置。
@@ -82,6 +84,15 @@
 - 修复 RPG Maker MV/MZ（TynMV-0.1 / TynMV-0.2 / TynMZ-0.1）中依赖 UMD 全局名的库在 TynMV / TynMZ 会话下不可用：作为 NW.js 垫片的 `window.module` / `window.exports` 被建成普通对象，UMD 库因此走 CommonJS 分支，只把导出写进 `module.exports`（`PixiApngAndGif` 的 `ReferenceError: PixiApngAndGif is not defined`、jQuery 不设置 `window.jQuery`/`$`、真 lodash 不挂 `window._` 都属于这一类；Tyranor-2.3.4 宿主不注入兼容层，所以同款游戏在那里正常）。垫片改为 `exports` 为函数、`module.exports` 初始未定义，三种常见 UMD 判定都会落到全局分支，`module.exports = x` / `exports.foo = x` 仍然可用；v2 harness 增加对应回归探针。
 
 - 新增 ShiinaRio 外置 APK 引擎模块。游戏库通过根目录的 `RIO.INI` 和 WARC 封包识别作品，引擎页提供宿主下载与更新提示，支持全局和单游戏播放器设置。ShiinaRio 宿主要求 Android 11 及以上。
+
+- 接入 YU-RIS 外置宿主 APK（[`SIRENA-Core/Tyranor-Next-YU-RIS`](https://github.com/SIRENA-Core/Tyranor-Next-YU-RIS)，内核 yuris-kernel）：
+  - 新增 `YurisExternalEngineModule` 与 `YurisHostContract`（包名 `com.tyranor.next.yuris`，下发 `GAME_DIR` / `TITLE` / `SETTINGS`）。YU-RIS 启动改走原生宿主，不再默认经 Winlator；未安装或版本低于 `YurisHostContract.VERSION_CODE` 时按外置模块统一流程提示下载/更新，CatSystem2 / 手动添加的 PC 仍保留 Winlator。
+  - 引擎页新增「YU-RIS 引擎设置」：渲染后端（wgpu / soft）、帧率上限（30–120）、GPU 接口、双线性缩放、快照延迟、音频、文本编码（日文 CP932 / GBK / Big5 / CP949 / CP1252 / UTF-8 / 隧道）、字体文件、缺字回补、帧率与引擎版本浮层、视频解码、存档压缩、虚拟光标、资产预取、调试日志；单游戏设置逐项覆盖（字体除外：字体只在全局设置），未设置项跟随全局。翻译改为单游戏管理：单游戏设置内可导出 `translate.json` 模板、导入翻译文件并开启翻译，不再提供全局翻译项。
+  - 宿主版本要求 `YurisHostContract.VERSION_CODE = 4`（对应 yuris-kernel v0.5.5，新增 FFmpeg 软解与单游戏翻译导出）；旧宿主按外置模块统一流程提示更新。
+  - YU-RIS 视频解码选项改为 `自动 / 系统媒体解码（硬解） / 外置 FFmpeg（软解） / 内置（MPEG-1）`，对应内核 v0.5.5 的 `movie_backend=auto|media|ffmpeg|builtin`。
+  - 启动前把字体复制到 `<游戏目录>/fonts/tyranor/`、翻译复制为 `<游戏目录>/tyranor/translate.json`（宿主读不到主 App 私有目录）；目标已与源同长度同修改时间时跳过复制，源内容改写（即使长度不变）后能正确重拷。
+  - 翻译导入按失败原因分型提示（超过 16 MB / 格式无效 / 读取失败），任何失败（含取消）都清理已写入的半截文件；重复导入不覆盖旧文件（新导入为带时间戳的独立文件，正在生效的配置不受影响）；翻译文件目录（应用私有 `yuris/`）排除出云备份与设备迁移——可随时重新导入，且大文件会顶掉 25 MB 云备份配额。
+  - YU-RIS 游戏不再显示「启动文件」（宿主直接消费游戏目录）；存档仍为游戏目录 `save/`，统一存档管理与 WebDAV 同步不变。
 
 - 调整游戏页「书架」藏书阁「书脊立排」的书本比例与轻微错落排布：
   - 「书脊立排」改用真书比例的窄书脊（基准宽约为书脊高度的 `0.177` 倍，手机高 `156~192dp` 时约 `28~34dp`），不再为铺满整层而拉宽书脊；每层可放本数由层宽 ÷（基准宽 + 缝）决定，书本靠左依次排布、层末空位自然留白（仅在极端厚书叠加超出内宽时按比例微收以防越出柜柱）。
