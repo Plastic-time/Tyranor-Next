@@ -11,7 +11,8 @@ import java.util.Locale
  * 目录根下通常只有主程序与 `settings.exe` 等少量可执行文件，主程序体积明显更大但没有固定命名。
  * 解析顺序：
  * 1. 单游戏「启动文件」手动指定（[ScanGame.launchFile]，支持子目录相对路径）；
- * 2. 根目录 `.exe` 中排除 settings/unins/setup/install/update/patch/crack/keygen 等干扰项后，
+ * 2. 根目录 `.exe` 中排除 settings/unins/setup/install/update/patch/crack/keygen 等干扰项，以及
+ *    inst、SoftDenchi 安装程序（sdrt 加四位版本号）和 UnityCrashHandler32/64 后，
  *    优先「文件名与目录名匹配」，其次「体积最大」，最后按名称排序；
  * 3. 若排除后为空，退回未过滤集合（仍按目录名匹配 → 体积最大排序）。
  *
@@ -26,6 +27,9 @@ object YurisLaunchFiles {
     private val EXCLUDED_KEYWORDS = listOf(
         "settings", "unins", "setup", "install", "update", "updater", "patch", "crack", "keygen",
     )
+
+    /** 干扰项全名：可能比主程序大。只按整个文件名匹配，`instinct` 之类的主程序不受影响。 */
+    private val EXCLUDED_STEM_RE = """inst|sdrt[0-9]{4}(?:_x64|_win32)?|unitycrashhandler(?:32|64)""".toRegex()
 
     /** 根目录候选（已过滤干扰项并排序）；[allowBin] 额外接受 `.bin`（CatSystem2 Runtime 可能改名/改扩展名）。 */
     fun candidates(
@@ -76,7 +80,7 @@ object YurisLaunchFiles {
 
     internal fun isExcluded(fileName: String): Boolean {
         val stem = fileName.substringBeforeLast('.').lowercase(Locale.ROOT)
-        return EXCLUDED_KEYWORDS.any { stem.contains(it) }
+        return EXCLUDED_KEYWORDS.any { stem.contains(it) } || EXCLUDED_STEM_RE.matches(stem)
     }
 
     private fun sortCandidates(

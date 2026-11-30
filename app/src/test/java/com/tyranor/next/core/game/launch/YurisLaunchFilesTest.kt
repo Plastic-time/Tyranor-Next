@@ -28,6 +28,9 @@ class YurisLaunchFilesTest {
     private fun file(dir: File, name: String, size: Int): File =
         dir.resolve(name).apply { writeBytes(ByteArray(size)) }
 
+    private fun names(dirName: String, vararg exes: Pair<String, Long>): List<String> =
+        YurisLaunchFiles.candidatesOf(exes.map { YurisLaunchFiles.ExeCandidate(it.first, it.second) }, dirName).map { it.name }
+
     @Test
     fun prefersLargestExeAndSkipsSettings() {
         val dir = temporaryFolder.newFolder("AnimalTrailGirlishSquare 2")
@@ -99,6 +102,78 @@ class YurisLaunchFilesTest {
         val cs2 = YurisLaunchFiles.candidates(dir, allowBin = true, preferCs2Runtime = true).map { it.name }
         assertEquals("cs2.exe", cs2.first())
         assertEquals(setOf("cs2.exe", "game.bin", "launcher.bin"), cs2.toSet())
+    }
+
+    @Test
+    fun skipsInstallersAndCrashHandlersLargerThanMainExe() {
+        // 体积取自真实安装目录；目录名与主程序名对不上，按体积排序时这些文件会排到主程序前面
+        assertEquals(
+            listOf("Saya.exe"),
+            names("沙耶之歌", "sdrt5030.exe" to 17_236_171L, "Saya.exe" to 2_250_752L, "patch_install.exe" to 130_560L),
+        )
+        assertEquals(
+            listOf("eroge~.exe"),
+            names("工口游戏", "inst.exe" to 1_151_360L, "eroge~.exe" to 1_083_392L),
+        )
+        assertEquals(
+            listOf("Aokana.exe"),
+            names("苍之彼方的四重奏", "UnityCrashHandler32.exe" to 1_278_408L, "Aokana.exe" to 637_952L),
+        )
+    }
+
+    @Test
+    fun skipsEveryKnownSpellingOfInstallersAndCrashHandlers() {
+        listOf(
+            "inst.exe", "INST.EXE", "sdrt5030.exe", "SDRT5030.exe", "sdrt5030_x64.exe", "sdrt5030_win32.exe",
+            "sdrt4710.exe", "UnityCrashHandler32.exe", "UnityCrashHandler64.exe",
+        ).forEach { noise ->
+            assertEquals(noise, listOf("main.exe"), names("游戏", noise to 9_000L, "main.exe" to 10L))
+        }
+    }
+
+    @Test
+    fun keepsMainExeThatOnlyResemblesInstallerNames() {
+        listOf(
+            "instinct.exe", "inst2.exe", "ins.exe", "Distinct.exe", "my_inst.exe", "inst.sdrt5030.exe",
+            "sdrt.exe", "sdrt503.exe", "sdrt50300.exe", "sdrt503a.exe", "xsdrt5030.exe", "sdrt5030 demo.exe", "sdrt5030_arm.exe",
+            "sdrt5030_x64_win32.exe", "sdrt5030x64.exe", "UnityCrashHandler.exe", "UnityCrashHandler128.exe", "UnityCrashHandler3264.exe", "MyUnityCrashHandler64.exe", "CrashHandler64.exe",
+        ).forEach { main ->
+            assertEquals(main, listOf(main, "tool.exe"), names("游戏", main to 9_000L, "tool.exe" to 10L))
+        }
+    }
+
+    @Test
+    fun installerInsideDirectoryNameDoesNotWin() {
+        // 目录名包含 inst 时，名称匹配会盖过体积
+        assertEquals(listOf("game.exe"), names("Instinct", "inst.exe" to 10L, "game.exe" to 9_000L))
+    }
+
+    @Test
+    fun cs2SkipsInstallerBin() {
+        val entries = listOf("inst.bin" to 9_000L, "game.bin" to 10L).map { YurisLaunchFiles.ExeCandidate(it.first, it.second) }
+
+        assertEquals(
+            listOf("game.bin"),
+            YurisLaunchFiles.candidatesOf(entries, "游戏", allowBin = true, preferCs2Runtime = true).map { it.name },
+        )
+    }
+
+    @Test
+    fun fallsBackToInstallerWhenNothingElseIsLeft() {
+        assertEquals(
+            listOf("inst.exe", "settings.exe"),
+            names("游戏", "settings.exe" to 100L, "inst.exe" to 900L),
+        )
+    }
+
+    @Test
+    fun manualOverrideAcceptsInstaller() {
+        val dir = temporaryFolder.newFolder("MyGame")
+        file(dir, "main.exe", 10)
+        file(dir, "inst.exe", 900)
+
+        assertEquals("main.exe", YurisLaunchFiles.resolveExe(game(dir), dir.absolutePath)?.name)
+        assertEquals("inst.exe", YurisLaunchFiles.resolveExe(game(dir, launchFile = "inst.exe"), dir.absolutePath)?.name)
     }
 
     @Test
