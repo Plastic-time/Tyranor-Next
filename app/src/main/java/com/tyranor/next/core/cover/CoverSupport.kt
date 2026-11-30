@@ -345,7 +345,8 @@ private val LEADING_TAGS_RE = (
     ).toRegex()
 
 /** 只剩数字、标点或形如「v1.0」「Ver1.02a」的版本号，不能当搜索词。 */
-private val NO_TITLE_RE = """(?i)(?:ver(?:sion)?|v)?\P{L}*[a-z]?""".toRegex()
+private val NO_TITLE_RE =
+    """(?i)\P{L}*+(?:(?:ver(?:sion)?|v)(?=\P{L}*\p{Nd})\P{L}*+)?(?:(?<=\p{Nd})[a-z]\P{L}*+)?""".toRegex()
 
 /**
  * 把目录名或手动输入的关键词整理成搜索词。重复调用结果不变。

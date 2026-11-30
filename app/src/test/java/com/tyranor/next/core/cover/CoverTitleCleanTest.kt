@@ -72,6 +72,7 @@ class CoverTitleCleanTest {
         // 标题本身在括号里时，不能拿剩下的版本号去搜
         listOf(
             "(euphoria) v1.0", "(euphoria) v1.0a", "（アマツツミ）Ver1.02", "(euphoria) Version 2",
+            "(euphoria) - v1.0", "(euphoria) ~ Ver.1.02a ~", "(euphoria) v1.0 -", "(euphoria) 1.0b2", "(PC) 428",
             "(サクラノ詩) DL版", "[汉化](アマツツミ)v1.0", "(PC) ～(仮)彼女～", "Complete (C) 2",
         ).forEach { title ->
             assertEquals(title, title, cleanTitle(title))
@@ -80,6 +81,12 @@ class CoverTitleCleanTest {
         assertEquals("428", cleanTitle("[160729] 428"))
         assertEquals("アマツツミ", cleanTitle("(PC) アマツツミ"))
         assertEquals("V.G.", cleanTitle("(PC) V.G."))
+        // 单个字母、没有数字的「V」「Ver」都可能是标题
+        listOf("A", "V", "Ver", "V.", "-A-", "3 A", "v1.0 A", "1 v").forEach { title ->
+            assertEquals(title, title, cleanTitle("(PC) $title"))
+        }
+        val long = "1".repeat(100_000) + "あ"
+        assertEquals(long, cleanTitle("(PC) $long"))
     }
 
     @Test
