@@ -400,10 +400,12 @@ private fun stripBracketTags(title: String): String = buildString(title.length) 
  */
 private fun isVersion(text: String): Boolean {
     // 不用 findAll：它每找一个词都新建 Matcher，Android 上要重新复制整串，超长输入会变成平方级
-    val words = text.lowercase(Locale.ROOT).split(NON_LETTERS_RE).filter { it.isNotEmpty() }
+    val words = text.split(NON_LETTERS_RE).filter { it.isNotEmpty() }
     val gaps = text.split(LETTERS_RE)
     var versioned = false
-    return words.withIndex().all { (i, word) ->
+    return words.withIndex().all { (i, original) ->
+        // 分词之后才转小写：「İ」转小写会多出一个组合符，先转会让 words 和 gaps 对不上
+        val word = original.lowercase(Locale.ROOT)
         val before = gaps[i]
         val numberFollows = gaps[i + 1].any(Char::isDigit)
         versioned = versioned || DECIMAL_RE.containsMatchIn(before)

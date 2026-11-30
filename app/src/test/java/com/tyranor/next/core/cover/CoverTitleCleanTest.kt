@@ -106,7 +106,7 @@ class CoverTitleCleanTest {
         assertEquals("V.G.", cleanTitle("(PC) V.G."))
         // 单个字母、没有数字的「V」「Ver」都可能是标题
         listOf(
-            "A", "V", "Ver", "V.", "-A-", "3 A", "v1.0 A", "1 v", "3D", "2B", "3D 2B", "1.0あ", "v1.0ab", "v1.0é", "Beta", "Rev", "Build", "1.A", "1. 2A", "1 2A", "123A", "V Final 2", "v1.0-b", "rc1b", "１.A",
+            "A", "V", "Ver", "V.", "-A-", "3 A", "v1.0 A", "1 v", "3D", "2B", "3D 2B", "1.0あ", "v1.0ab", "v1.0é", "Beta", "Rev", "Build", "1.A", "1. 2A", "1 2A", "123A", "v1.0İa", "V Final 2", "v1.0-b", "rc1b", "１.A",
         ).forEach { title ->
             assertEquals(title, cleanTitle("(PC) $title"))
         }
@@ -123,7 +123,7 @@ class CoverTitleCleanTest {
             assertEquals(title, cleanTitle(title))
         }
         // 只剩数字、没有 v 前缀或不全是版本号时照常
-        listOf("428", "1.0b2", "Beta 2", "v1.0 A", "V.G.", "Vampire 2", "2 v1", "①", "é", "V2", "v 2", "v1. 0", "Ver", "Vera 1", "1.0 v1.0").forEach { title ->
+        listOf("428", "1.0b2", "Beta 2", "v1.0 A", "V.G.", "Vampire 2", "2 v1", "①", "é", "V2", "v 2", "v1. 0", "Ver", "Vera 1", "1.0 v1.0", "v1.0İa").forEach { title ->
             assertEquals(title, cleanTitle("[160729] $title"))
         }
         // 没有括号就没有丢掉标题
