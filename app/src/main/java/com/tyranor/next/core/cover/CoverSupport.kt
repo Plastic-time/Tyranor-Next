@@ -308,23 +308,62 @@ internal object CoverImageCache {
 internal fun persistentCoverDir(context: Context): File =
     File(context.applicationContext.filesDir, "covers_remote")
 
+/** 中日文版本词。正则按顺序取第一个命中项，长的写法排在前面，避免剩下单独的「版」。 */
+private val LOCALIZED_EDITION_RE = listOf(
+    "\u6C49\u5316\u7248",
+    "\u6C49\u5316",
+    "\u6F22\u5316\u7248",
+    "(?<!\u75F4)\u6F22\u5316", // 「痴漢化」是标题用词
+    "\u5B98\u65B9\u4E2D\u6587\u5316\u7248",
+    "\u5B98\u65B9\u4E2D\u6587\u5316",
+    "\u5B98\u65B9\u4E2D\u6587\u7248",
+    "\u5B98\u65B9\u4E2D\u6587",
+    "\u4E2D\u6587\u7248",
+    "\u65E5\u6587\u7248",
+    "\u4F53\u9A8C\u7248",
+    "\u4F53\u9A13\u7248",
+    "\u786C\u76D8\u7248",
+    "DL\u7248",
+).joinToString("|").toRegex()
+
+/**
+ * 英文版本词必须整词匹配，避免“Dispatch”命中“patch”被误截断。
+ * 括号里、后面紧跟字母的是标题的一部分（如「(Patch)work」），不算版本词。
+ */
+private val ENGLISH_EDITION_RE =
+    """\b(?i:complete|trial|patch)\b(?!(?<=[（(](?i:complete|trial|patch))[)）][A-Za-z])""".toRegex()
+
+/**
+ * 标题开头的括号标签，如「(18禁ゲーム)」「(PC)」，可连续出现。
+ * 括号内只有英文字母、后面紧跟英文字母的是标题的一部分（如「(P)lanets」），
+ * 除非括号内是平台名。次数设上限，避免超长输入在 JVM 正则里递归过深。
+ */
+private val LEADING_TAGS_RE = (
+    """^(?:[\s\p{Z}]*""" +
+        """(?![（(](?!(?i:PC|DL|PSP|PSV|NS|Win|Windows|Switch|Steam)[)）])[A-Za-z]+[)）][A-Za-z])""" +
+        """[（(][^（()）]*[)）]){1,8}"""
+    ).toRegex()
+
+/** 只剩数字、标点或形如「v1.0」「Ver1.02a」的版本号，不能当搜索词。 */
+private val NO_TITLE_RE = """(?i)(?:ver(?:sion)?|v)?\P{L}*[a-z]?""".toRegex()
+
+/**
+ * 把目录名或手动输入的关键词整理成搜索词。重复调用结果不变。
+ * 整理后为空，或去掉开头标签后只剩 [NO_TITLE_RE] 时，返回原文。
+ */
 internal fun cleanTitle(s: String): String {
-    val localizedEditionWords = listOf(
-        "\u6C49\u5316",
-        "\u4E2D\u6587\u7248",
-        "\u65E5\u6587\u7248",
-        "\u4F53\u9A8C\u7248",
-    ).joinToString("|")
-    val cleaned = s.replace("""\[[^\]]*\]|【[^】]*】""".toRegex(), " ")
-        .replace("[\\[\\]【】]".toRegex(), " ")
-        .replace("[（）()].*".toRegex(), " ")
-        // 英文版本词必须整词匹配，避免“Dispatch”命中“patch”被误截断（中文词无词边界）
-        .replace("(?i)\\b(complete|trial|patch)\\b|$localizedEditionWords".toRegex(), " ")
-        .replace('_', ' ')
+    val body = s.trim().replace("""\[[^\]]*\]|【[^】]*】""".toRegex(), " ")
+        .replace("""[\[\]【】_]""".toRegex(), " ")
+        // 先去中日文词：汉字算单词字符，紧贴的英文词要等它去掉才有词边界
+        .replace(LOCALIZED_EDITION_RE, " ")
+        .replace(ENGLISH_EDITION_RE, " ")
+    val untagged = body.replace(LEADING_TAGS_RE, " ")
+    val cleaned = untagged.replace("[（）()].*".toRegex(), " ")
         // 清理后可能留下连续空格（如 "Game Complete Edition"），统一折叠
         .replace("\\s+".toRegex(), " ")
         .trim()
-    return cleaned.ifEmpty { s.trim() }
+    val noTitle = cleaned.isEmpty() || (untagged != body && NO_TITLE_RE.matches(cleaned))
+    return if (noTitle) s.trim() else cleaned
 }
 
 internal fun stableKey(value: String): String {

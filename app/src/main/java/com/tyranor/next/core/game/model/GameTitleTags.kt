@@ -3,7 +3,7 @@ package com.tyranor.next.core.game.model
 /**
  * 游戏标题中的【】/[] 标签解析（唯一实现）。
  *
- * 标签口径与封面搜索清洗（`core/cover` cleanTitle 的括号处理）一致；排序键
+ * 标签口径与封面搜索清洗（`core/cover` cleanTitle 的【】/[] 处理）一致；排序键
  * （[GameSortKeys] → `games.sort_tag`）取**首个**标签，游戏页卡片展示则去掉**全部**标签。
  */
 object GameTitleTags {
